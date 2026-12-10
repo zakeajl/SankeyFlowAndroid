@@ -12,6 +12,7 @@ jobs:
   build:
     name: Build and test Android app
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       ANDROID_HOME: /usr/local/lib/android/sdk
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
@@ -82,12 +83,19 @@ jobs:
           print("Prepared project, official offline icon and Maven mirror")
           PY
 
-      - name: Run unit tests and assemble Android APK
+      - name: Run Kotlin unit tests
         shell: bash
         run: |
           set -euo pipefail
           cd SankeyFlowAndroid
-          gradle --no-daemon --max-workers=2 :app:testDebugUnitTest :app:assembleDebug --stacktrace
+          gradle --no-daemon --max-workers=2 --console=plain --info :app:testDebugUnitTest
+
+      - name: Assemble Android debug APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd SankeyFlowAndroid
+          gradle --no-daemon --max-workers=2 --console=plain --info :app:assembleDebug
 
       - name: Export editable Android source
         shell: bash
