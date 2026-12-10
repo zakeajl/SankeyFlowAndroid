@@ -37,23 +37,27 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Extract project, add official icon, run tests and build
+      - name: Reassemble and extract versioned Android project
         shell: bash
         run: |
           set -euo pipefail
           cat source/sankeyflow-v0.2.2.part00 source/sankeyflow-v0.2.2.part01 source/sankeyflow-v0.2.2.part02 source/sankeyflow-v0.2.2.part03 source/sankeyflow-v0.2.2.part04 source/sankeyflow-v0.2.2.part05 source/sankeyflow-v0.2.2.part06 source/sankeyflow-v0.2.2.part07 > /tmp/sankeyflow-source.tar.xz.b64
           base64 --decode /tmp/sankeyflow-source.tar.xz.b64 > /tmp/sankeyflow-source.tar.xz
+          xz --test /tmp/sankeyflow-source.tar.xz
           tar -xJf /tmp/sankeyflow-source.tar.xz
+          test -f SankeyFlowAndroid/app/build.gradle.kts
+          echo "Android source archive extracted and verified"
+
+      - name: Add official icon and prepare build settings
+        shell: bash
+        run: |
+          set -euo pipefail
           mkdir -p SankeyFlowAndroid/app/src/main/res/drawable-nodpi
-          curl --fail --location --retry 4 \
-            "https://raw.githubusercontent.com/nowthis/sankeymatic/a6d8053e766c45336ec3a0b7fb778d71eef8245c/build/i/SKM-trsp-300.png" \
-            --output SankeyFlowAndroid/app/src/main/res/drawable-nodpi/sankeymatic_logo.png
+          base64 --decode assets/sankeymatic-logo.png.b64 > SankeyFlowAndroid/app/src/main/res/drawable-nodpi/sankeymatic_logo.png
           file SankeyFlowAndroid/app/src/main/res/drawable-nodpi/sankeymatic_logo.png
           python3 - <<'PY'
           from pathlib import Path
           root = Path("SankeyFlowAndroid")
-
-          # Keep the engine limit in sync with the editable label-size field.
           engine = root / "app/src/main/java/com/antonio/sankeyflow/core/SankeyEngine.kt"
           source = engine.read_text()
           old = "labelSize = labelSize.coerceIn(6, 64)"
@@ -63,17 +67,6 @@ jobs:
               engine.write_text(source)
           elif new not in source:
               raise SystemExit("Could not verify the label-size engine limit")
-
-          # Put the same current build workflow into the source artifact.
-          workflow = root / ".github/workflows/android-apk.yml"
-          if workflow.exists():
-              text = workflow.read_text()
-              text = text.replace(
-                  "cat source/sankeyflow-v0.2.2.part0{0,1,2,3,4,5,6}",
-                  "cat source/sankeyflow-v0.2.2.part00 source/sankeyflow-v0.2.2.part01 source/sankeyflow-v0.2.2.part02 source/sankeyflow-v0.2.2.part03 source/sankeyflow-v0.2.2.part04 source/sankeyflow-v0.2.2.part05 source/sankeyflow-v0.2.2.part06 source/sankeyflow-v0.2.2.part07"
-              )
-              workflow.write_text(text)
-
           settings = root / "settings.gradle.kts"
           text = settings.read_text()
           mirror = 'maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }'
@@ -88,6 +81,11 @@ jobs:
           settings.write_text(text)
           print("Prepared project, official offline icon and Maven mirror")
           PY
+
+      - name: Run unit tests and assemble Android APK
+        shell: bash
+        run: |
+          set -euo pipefail
           cd SankeyFlowAndroid
           gradle --no-daemon --max-workers=2 :app:testDebugUnitTest :app:assembleDebug --stacktrace
 
