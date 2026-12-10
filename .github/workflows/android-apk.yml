@@ -1,4 +1,4 @@
-name: Build Sankey Flow APK
+name: Build Sankey Flow Android
 
 on:
   push:
@@ -10,9 +10,9 @@ permissions:
 
 jobs:
   build:
-    name: Build and test Android app
+    name: Test and build Android app
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       ANDROID_HOME: /usr/local/lib/android/sdk
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
@@ -26,96 +26,56 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Verify preinstalled Android SDK
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -d "$ANDROID_HOME/platforms/android-35"
-          test -d "$ANDROID_HOME/build-tools/35.0.0"
-
-      - name: Set up Gradle 8.9
+      - name: Set up Gradle 8.11.1
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.9"
+          gradle-version: "8.11.1"
 
-      - name: Reassemble and extract versioned Android project
+      - name: Install Android 16 SDK
         shell: bash
         run: |
           set -euo pipefail
-          cat source/sankeyflow-v0.2.2.part00 source/sankeyflow-v0.2.2.part01 source/sankeyflow-v0.2.2.part02 source/sankeyflow-v0.2.2.part03 source/sankeyflow-v0.2.2.part04 source/sankeyflow-v0.2.2.part05 source/sankeyflow-v0.2.2.part06 source/sankeyflow-v0.2.2.part07 > /tmp/sankeyflow-source.tar.xz.b64
-          base64 --decode /tmp/sankeyflow-source.tar.xz.b64 > /tmp/sankeyflow-source.tar.xz
-          xz --test /tmp/sankeyflow-source.tar.xz
-          tar -xJf /tmp/sankeyflow-source.tar.xz
-          test -f SankeyFlowAndroid/app/build.gradle.kts
-          echo "Android source archive extracted and verified"
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort | tail -n 1)"
+          test -x "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0" "platform-tools"
 
-      - name: Add official icon and prepare build settings
+      - name: Extract project source
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p SankeyFlowAndroid/app/src/main/res/drawable-nodpi
-          base64 --decode assets/sankeymatic-logo.png.b64 > SankeyFlowAndroid/app/src/main/res/drawable-nodpi/sankeymatic_logo.png
-          file SankeyFlowAndroid/app/src/main/res/drawable-nodpi/sankeymatic_logo.png
-          python3 - <<'PY'
-          from pathlib import Path
-          root = Path("SankeyFlowAndroid")
-          engine = root / "app/src/main/java/com/antonio/sankeyflow/core/SankeyEngine.kt"
-          source = engine.read_text()
-          old = "labelSize = labelSize.coerceIn(6, 64)"
-          new = "labelSize = labelSize.coerceIn(6, 96)"
-          if old in source:
-              source = source.replace(old, new)
-              engine.write_text(source)
-          elif new not in source:
-              raise SystemExit("Could not verify the label-size engine limit")
-          settings = root / "settings.gradle.kts"
-          text = settings.read_text()
-          mirror = 'maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }'
-          text = text.replace(
-              "repositories { google(); mavenCentral(); gradlePluginPortal() }",
-              f"repositories {{ google(); {mirror}; mavenCentral(); gradlePluginPortal() }}"
-          )
-          text = text.replace(
-              "repositories { google(); mavenCentral() }",
-              f"repositories {{ google(); {mirror}; mavenCentral() }}"
-          )
-          settings.write_text(text)
-          print("Prepared project, official offline icon and Maven mirror")
-          PY
+          cat source/sankeyflow-v0.3.0.part* > /tmp/sankeyflow-v0.3.0.tar.xz.b64
+          base64 --decode /tmp/sankeyflow-v0.3.0.tar.xz.b64 > /tmp/sankeyflow-v0.3.0.tar.xz
+          xz --test /tmp/sankeyflow-v0.3.0.tar.xz
+          tar -xJf /tmp/sankeyflow-v0.3.0.tar.xz
+          test -f SankeyFlowAndroid/app/src/main/res/drawable-nodpi/sankeymatic_logo.png
 
-      - name: Run Kotlin unit tests
+      - name: Run JVM tests and build debug APK
         shell: bash
         run: |
           set -euo pipefail
           cd SankeyFlowAndroid
-          gradle --no-daemon --max-workers=2 --console=plain --info :app:testDebugUnitTest
-
-      - name: Assemble Android debug APK
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd SankeyFlowAndroid
-          gradle --no-daemon --max-workers=2 --console=plain --info :app:assembleDebug
+          gradle --no-daemon --max-workers=2 :app:testDebugUnitTest :app:assembleDebug --stacktrace
 
       - name: Export editable Android source
         shell: bash
         run: |
           set -euo pipefail
-          cd SankeyFlowAndroid
-          zip -qr /tmp/SankeyFlowAndroid-0.2.2-source.zip . -x ".gradle/*" "app/build/*" "build/*"
+          zip -qr /tmp/SankeyFlowAndroid-0.3.0-source.zip SankeyFlowAndroid \
+            -x "SankeyFlowAndroid/.gradle/*" "SankeyFlowAndroid/.kotlin/*" "SankeyFlowAndroid/app/build/*" "SankeyFlowAndroid/build/*"
 
       - name: Upload editable Android source
         uses: actions/upload-artifact@v4
         with:
-          name: sankey-flow-0.2.2-source
-          path: /tmp/SankeyFlowAndroid-0.2.2-source.zip
+          name: sankey-flow-0.3.0-source
+          path: /tmp/SankeyFlowAndroid-0.3.0-source.zip
           if-no-files-found: error
           retention-days: 30
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: sankey-flow-0.2.2-debug-apk
+          name: sankey-flow-0.3.0-debug-apk
           path: SankeyFlowAndroid/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
