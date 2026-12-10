@@ -66,6 +66,12 @@ jobs:
           cd SankeyFlowAndroid
           gradle --no-daemon --max-workers=2 :app:testDebugUnitTest :app:assembleDebug --stacktrace
 
+      - name: Export editable Android source
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd SankeyFlowAndroid
+          zip -qr /tmp/SankeyFlowAndroid-source.zip . -x ".gradle/*" "app/build/*" "build/*"
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
