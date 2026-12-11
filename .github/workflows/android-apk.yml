@@ -67,6 +67,24 @@ jobs:
           PY
           python3 /tmp/prepare-play-release.py
 
+      - name: Add explicit theme resolver import
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("SankeyFlowAndroid/app/src/main/java/com/antonio/sankeyflow/MainActivity.kt")
+          text = path.read_text()
+          target = "import com.antonio.sankeyflow.ui.SankeyRenderer\\n"
+          line = "import com.antonio.sankeyflow.ui.resolveDarkTheme\\n"
+          if line not in text:
+              if target not in text:
+                  raise SystemExit("Unable to locate the Sankey UI import block")
+              text = text.replace(target, target + line, 1)
+              path.write_text(text)
+          print("Theme resolver import is present")
+          PY
+
       - name: Configure optional publisher-owned Play upload key
         shell: bash
         env:
