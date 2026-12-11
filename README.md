@@ -31,6 +31,6 @@ Native Kotlin + Jetpack Compose editor for Sankey diagrams. Flow parsing, graph 
 
 ## Build and verification
 
-GitHub Actions runs JVM unit tests and creates a debug APK plus an editable source ZIP. The APK is for device testing; Google Play publication will require a separately signed Android App Bundle and completion of the Play Console listing and declarations.
+GitHub Actions verifies the source archive, runs JVM unit tests and creates a debug APK plus an editable source ZIP. The APK is for device testing; Google Play publication will require a separately signed Android App Bundle and completion of the Play Console listing and declarations.
 
 The launcher artwork bundled in the app is the SankeyMATIC logo from the upstream project: https://github.com/nowthis/sankeymatic
