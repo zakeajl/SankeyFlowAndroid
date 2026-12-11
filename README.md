@@ -18,3 +18,5 @@ Native Kotlin + Jetpack Compose editor for Sankey diagrams. Flow parsing, graph 
 GitHub Actions runs JVM tests, assembles a device-test APK and builds the release Android App Bundle (AAB). The AAB is signed only if the publisher configures their own upload keystore as GitHub Actions secrets. Without that key it is an unsigned validation artifact, not ready to upload to Play Console.
 
 See `SankeyFlowAndroid/docs/PLAY_STORE_RELEASE_CHECKLIST.md`, `PLAY_STORE_LISTING_ES.md` and `PRIVACY_POLICY_ES_DRAFT.md`. The developer name/contact placeholders and public HTTPS privacy-policy URL must be completed before submitting the app for review.
+
+<!-- CI trigger -->
