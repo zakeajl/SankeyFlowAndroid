@@ -1,7 +1,9 @@
-name: Build Sankey Flow APK
+name: Build Sankey Flow Play release
 
 on:
   push:
+    branches: ["main"]
+  pull_request:
     branches: ["main"]
   workflow_dispatch:
 
@@ -10,9 +12,9 @@ permissions:
 
 jobs:
   build:
-    name: Build and test Android app
+    name: Test and prepare Google Play release
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     env:
       ANDROID_HOME: /usr/local/lib/android/sdk
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
@@ -26,96 +28,141 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Verify preinstalled Android SDK
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -d "$ANDROID_HOME/platforms/android-35"
-          test -d "$ANDROID_HOME/build-tools/35.0.0"
-
-      - name: Set up Gradle 8.9
+      - name: Set up Gradle 8.11.1
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.9"
+          gradle-version: "8.11.1"
 
-      - name: Reassemble and extract versioned Android project
+      - name: Install Android 16 SDK
         shell: bash
         run: |
           set -euo pipefail
-          cat source/sankeyflow-v0.2.2.part00 source/sankeyflow-v0.2.2.part01 source/sankeyflow-v0.2.2.part02 source/sankeyflow-v0.2.2.part03 source/sankeyflow-v0.2.2.part04 source/sankeyflow-v0.2.2.part05 source/sankeyflow-v0.2.2.part06 source/sankeyflow-v0.2.2.part07 > /tmp/sankeyflow-source.tar.xz.b64
-          base64 --decode /tmp/sankeyflow-source.tar.xz.b64 > /tmp/sankeyflow-source.tar.xz
-          xz --test /tmp/sankeyflow-source.tar.xz
-          tar -xJf /tmp/sankeyflow-source.tar.xz
-          test -f SankeyFlowAndroid/app/build.gradle.kts
-          echo "Android source archive extracted and verified"
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort | tail -n 1)"
+          test -x "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0" "platform-tools"
 
-      - name: Add official icon and prepare build settings
+      - name: Extract Sankey Flow 0.3.0 source
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p SankeyFlowAndroid/app/src/main/res/drawable-nodpi
-          base64 --decode assets/sankeymatic-logo.png.b64 > SankeyFlowAndroid/app/src/main/res/drawable-nodpi/sankeymatic_logo.png
-          file SankeyFlowAndroid/app/src/main/res/drawable-nodpi/sankeymatic_logo.png
+          cat source/sankeyflow-v0.3.0.part* > /tmp/sankeyflow-v0.3.0.tar.xz.b64
+          base64 --decode /tmp/sankeyflow-v0.3.0.tar.xz.b64 > /tmp/sankeyflow-v0.3.0.tar.xz
+          xz --test /tmp/sankeyflow-v0.3.0.tar.xz
+          tar -xJf /tmp/sankeyflow-v0.3.0.tar.xz
+          test -f SankeyFlowAndroid/app/src/main/res/drawable-nodpi/sankeymatic_logo.png
+
+      - name: Apply Play release and dark theme updates
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat scripts/prepare-play-release.part* > /tmp/prepare-play-release.xz.b64
+          base64 --decode /tmp/prepare-play-release.xz.b64 > /tmp/prepare-play-release.xz
+          xz --test /tmp/prepare-play-release.xz
+          python3 - <<'PY'
+          import lzma
+          from pathlib import Path
+          source = Path("/tmp/prepare-play-release.xz").read_bytes()
+          Path("/tmp/prepare-play-release.py").write_bytes(lzma.decompress(source))
+          PY
+          python3 /tmp/prepare-play-release.py
+
+      - name: Add explicit theme resolver import
+        shell: bash
+        run: |
+          set -euo pipefail
           python3 - <<'PY'
           from pathlib import Path
-          root = Path("SankeyFlowAndroid")
-          engine = root / "app/src/main/java/com/antonio/sankeyflow/core/SankeyEngine.kt"
-          source = engine.read_text()
-          old = "labelSize = labelSize.coerceIn(6, 64)"
-          new = "labelSize = labelSize.coerceIn(6, 96)"
-          if old in source:
-              source = source.replace(old, new)
-              engine.write_text(source)
-          elif new not in source:
-              raise SystemExit("Could not verify the label-size engine limit")
-          settings = root / "settings.gradle.kts"
-          text = settings.read_text()
-          mirror = 'maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }'
-          text = text.replace(
-              "repositories { google(); mavenCentral(); gradlePluginPortal() }",
-              f"repositories {{ google(); {mirror}; mavenCentral(); gradlePluginPortal() }}"
-          )
-          text = text.replace(
-              "repositories { google(); mavenCentral() }",
-              f"repositories {{ google(); {mirror}; mavenCentral() }}"
-          )
-          settings.write_text(text)
-          print("Prepared project, official offline icon and Maven mirror")
+          path = Path("SankeyFlowAndroid/app/src/main/java/com/antonio/sankeyflow/MainActivity.kt")
+          text = path.read_text()
+          target = "import com.antonio.sankeyflow.ui.SankeyRenderer" + chr(10)
+          line = "import com.antonio.sankeyflow.ui.resolveDarkTheme" + chr(10)
+          if line not in text:
+              if target not in text:
+                  raise SystemExit("Unable to locate the Sankey UI import block")
+              text = text.replace(target, target + line, 1)
+              path.write_text(text)
+          print("Theme resolver import is present")
           PY
 
-      - name: Run Kotlin unit tests
+      - name: Simplify general settings panel
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/refine-settings.py
+
+      - name: Configure optional publisher-owned Play upload key
+        shell: bash
+        env:
+          UPLOAD_KEYSTORE_BASE64: ${{ secrets.SANKYFLOW_UPLOAD_KEYSTORE_BASE64 }}
+          UPLOAD_STORE_PASSWORD: ${{ secrets.SANKYFLOW_UPLOAD_STORE_PASSWORD }}
+          UPLOAD_KEY_ALIAS: ${{ secrets.SANKYFLOW_UPLOAD_KEY_ALIAS }}
+          UPLOAD_KEY_PASSWORD: ${{ secrets.SANKYFLOW_UPLOAD_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$UPLOAD_KEYSTORE_BASE64" ]]; then
+            if [[ -n "$UPLOAD_STORE_PASSWORD$UPLOAD_KEY_ALIAS$UPLOAD_KEY_PASSWORD" ]]; then
+              echo "Upload-key secrets are incomplete." >&2
+              exit 1
+            fi
+            echo "UNSIGNED BUILD: configure the publisher-owned upload-key secrets before uploading this AAB to Play Console." > /tmp/play-release-signing-status.txt
+            echo "No upload key configured; AAB is for build validation only."
+          else
+            test -n "$UPLOAD_STORE_PASSWORD"
+            test -n "$UPLOAD_KEY_ALIAS"
+            test -n "$UPLOAD_KEY_PASSWORD"
+            KEYSTORE_PATH="$RUNNER_TEMP/sankeyflow-upload-key.jks"
+            printf '%s' "$UPLOAD_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+            keytool -list -keystore "$KEYSTORE_PATH" -storepass "$UPLOAD_STORE_PASSWORD" -alias "$UPLOAD_KEY_ALIAS" >/dev/null
+            {
+              echo "SANKYFLOW_UPLOAD_KEYSTORE=$KEYSTORE_PATH"
+              echo "SANKYFLOW_UPLOAD_STORE_PASSWORD=$UPLOAD_STORE_PASSWORD"
+              echo "SANKYFLOW_UPLOAD_KEY_ALIAS=$UPLOAD_KEY_ALIAS"
+              echo "SANKYFLOW_UPLOAD_KEY_PASSWORD=$UPLOAD_KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
+            echo "SIGNED BUILD: AAB signed with the publisher-owned upload key." > /tmp/play-release-signing-status.txt
+            echo "Publisher upload key loaded securely for this build."
+          fi
+
+      - name: Run JVM tests, assemble APK and build Play AAB
         shell: bash
         run: |
           set -euo pipefail
           cd SankeyFlowAndroid
-          gradle --no-daemon --max-workers=2 --console=plain --info :app:testDebugUnitTest
+          gradle --no-daemon --max-workers=2 :app:testDebugUnitTest :app:assembleDebug :app:bundleRelease --stacktrace
+          test -s app/build/outputs/apk/debug/app-debug.apk
+          test -s app/build/outputs/bundle/release/app-release.aab
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging app/build/outputs/apk/debug/app-debug.apk | grep -F "package: name='com.antonio.sankeyflow.v3' versionCode='7' versionName='1.0.0'"
 
-      - name: Assemble Android debug APK
+      - name: Export editable Play release source
         shell: bash
         run: |
           set -euo pipefail
-          cd SankeyFlowAndroid
-          gradle --no-daemon --max-workers=2 --console=plain --info :app:assembleDebug
+          zip -qr /tmp/SankeyFlowAndroid-1.0.0-source.zip SankeyFlowAndroid \
+            -x "SankeyFlowAndroid/.gradle/*" "SankeyFlowAndroid/.kotlin/*" "SankeyFlowAndroid/app/build/*" "SankeyFlowAndroid/build/*"
 
-      - name: Export editable Android source
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd SankeyFlowAndroid
-          zip -qr /tmp/SankeyFlowAndroid-0.2.2-source.zip . -x ".gradle/*" "app/build/*" "build/*"
-
-      - name: Upload editable Android source
+      - name: Upload editable source
         uses: actions/upload-artifact@v4
         with:
-          name: sankey-flow-0.2.2-source
-          path: /tmp/SankeyFlowAndroid-0.2.2-source.zip
+          name: sankey-flow-1.0.0-source
+          path: /tmp/SankeyFlowAndroid-1.0.0-source.zip
           if-no-files-found: error
           retention-days: 30
 
-      - name: Upload debug APK
+      - name: Upload device-test APK
         uses: actions/upload-artifact@v4
         with:
-          name: sankey-flow-0.2.2-debug-apk
+          name: sankey-flow-1.0.0-debug-apk
           path: SankeyFlowAndroid/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Play Android App Bundle and signing status
+        uses: actions/upload-artifact@v4
+        with:
+          name: sankey-flow-1.0.0-aab-build
+          path: |
+            SankeyFlowAndroid/app/build/outputs/bundle/release/app-release.aab
+            /tmp/play-release-signing-status.txt
           if-no-files-found: error
           retention-days: 30
