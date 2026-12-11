@@ -75,8 +75,8 @@ jobs:
           from pathlib import Path
           path = Path("SankeyFlowAndroid/app/src/main/java/com/antonio/sankeyflow/MainActivity.kt")
           text = path.read_text()
-          target = "import com.antonio.sankeyflow.ui.SankeyRenderer\\n"
-          line = "import com.antonio.sankeyflow.ui.resolveDarkTheme\\n"
+          target = "import com.antonio.sankeyflow.ui.SankeyRenderer" + chr(10)
+          line = "import com.antonio.sankeyflow.ui.resolveDarkTheme" + chr(10)
           if line not in text:
               if target not in text:
                   raise SystemExit("Unable to locate the Sankey UI import block")
