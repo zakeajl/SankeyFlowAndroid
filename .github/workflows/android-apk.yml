@@ -85,6 +85,12 @@ jobs:
           print("Theme resolver import is present")
           PY
 
+      - name: Simplify general settings panel
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/refine-settings.py
+
       - name: Configure optional publisher-owned Play upload key
         shell: bash
         env:
@@ -126,7 +132,7 @@ jobs:
           gradle --no-daemon --max-workers=2 :app:testDebugUnitTest :app:assembleDebug :app:bundleRelease --stacktrace
           test -s app/build/outputs/apk/debug/app-debug.apk
           test -s app/build/outputs/bundle/release/app-release.aab
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging app/build/outputs/apk/debug/app-debug.apk | grep -F "package: name='com.antonio.sankeyflow.v3' versionCode='6' versionName='1.0.0'"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging app/build/outputs/apk/debug/app-debug.apk | grep -F "package: name='com.antonio.sankeyflow.v3' versionCode='7' versionName='1.0.0'"
 
       - name: Export editable Play release source
         shell: bash
